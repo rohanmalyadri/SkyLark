@@ -11,7 +11,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { InlineError } from "@/components/ui/states";
 import { nameProblem } from "@/lib/validation/text";
 
-function SubmitButton({ children }: { children: React.ReactNode }) {
+export function SubmitButton({ children }: { children: React.ReactNode }) {
   const { pending } = useFormStatus();
   return (
     <Button type="submit" size="lg" className="w-full" loading={pending}>
@@ -20,7 +20,7 @@ function SubmitButton({ children }: { children: React.ReactNode }) {
   );
 }
 
-function PasswordInput({ id, invalid, autoComplete }: { id: string; invalid?: boolean; autoComplete: string }) {
+export function PasswordInput({ id, invalid, autoComplete }: { id: string; invalid?: boolean; autoComplete: string }) {
   const [show, setShow] = useState(false);
   return (
     <div className="relative">
@@ -34,7 +34,7 @@ function PasswordInput({ id, invalid, autoComplete }: { id: string; invalid?: bo
 
 const fieldError = (state: AuthState, key: string) => (state && !state.ok ? state.fieldErrors?.[key]?.[0] : undefined);
 
-function GoogleButton({ next, loginHint }: { next?: string; loginHint?: string }) {
+export function GoogleButton({ next, loginHint }: { next?: string; loginHint?: string }) {
   return (
     <form action={googleAction}>
       <input type="hidden" name="next" value={next ?? ""} />
@@ -122,6 +122,13 @@ export function SignInForm({ next, demo, google, error }: { next?: string; demo:
   const authError = error ? GOOGLE_ERRORS[error] : undefined;
   const [state, action] = useActionState(signInAction, null);
   const useGoogle = state && !state.ok && state.reason === "use_google";
+  // Kept in sync with the email field so "Forgot password?" can carry it over.
+  const [email, setEmail] = useState("");
+  const [lastValues, setLastValues] = useState(state?.values);
+  if (lastValues !== state?.values) {
+    setLastValues(state?.values);
+    setEmail(state?.values?.email ?? "");
+  }
   return (
     <div>
       <h1 className="headline text-[40px]">Welcome back</h1>
@@ -144,11 +151,16 @@ export function SignInForm({ next, demo, google, error }: { next?: string; demo:
           <input type="hidden" name="next" value={next ?? ""} />
           {state && !state.ok && !state.fieldErrors && !useGoogle && <InlineError title="Couldn't sign you in" message={state.error} />}
           <Field label="Email" htmlFor="email" error={fieldError(state, "email")}>
-            <Input id="email" name="email" type="email" autoComplete="email" required defaultValue={state?.values?.email} aria-invalid={!!fieldError(state, "email") || undefined} className="h-10" />
+            <Input id="email" name="email" type="email" autoComplete="email" required defaultValue={state?.values?.email} onChange={(e) => setEmail(e.target.value)} aria-invalid={!!fieldError(state, "email") || undefined} className="h-10" />
           </Field>
           <Field label="Password" htmlFor="password" error={fieldError(state, "password")}>
             <PasswordInput id="password" autoComplete="current-password" invalid={!!fieldError(state, "password")} />
           </Field>
+          <div className="-mt-1 flex justify-end">
+            <Link href={EMAIL_SHAPE.test(email.trim()) ? `/forgot-password?${new URLSearchParams({ email: email.trim().toLowerCase() })}` : "/forgot-password"} className="text-[13px] font-medium text-muted underline-offset-4 hover:text-fg hover:underline">
+              Forgot password?
+            </Link>
+          </div>
           <SubmitButton>
             Sign in <ArrowRight />
           </SubmitButton>
