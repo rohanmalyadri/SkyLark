@@ -6,7 +6,7 @@ import { POSTS } from "@/lib/content/posts";
 const PROTECTED = ["/dashboard", "/jobs", "/applications", "/messages", "/profile", "/settings", "/onboarding"];
 /** The staff console. Signed-out visitors get the same 404 as any missing page, so its address isn't confirmed. */
 const ADMIN_BASE = "/obscuron-nexus-92vX7q";
-const AUTH_PAGES = ["/login", "/signup"];
+const AUTH_PAGES = ["/login", "/signup", "/forgot-password"];
 
 /** The blog is compiled in, so the full set of valid slugs is known here too. */
 const POST_SLUGS = new Set(POSTS.map((p) => p.slug));

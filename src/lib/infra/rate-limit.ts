@@ -30,6 +30,8 @@ export const RATE_LIMITS = {
   promo: { limit: 20, windowSec: 3600 },
   // Email verification codes sent to one account (each send also waits a minute after the last).
   emailCode: { limit: 6, windowSec: 3600 },
+  // Password reset emails sent to one address, so nobody can flood someone's inbox.
+  passwordReset: { limit: 5, windowSec: 3600 },
 } satisfies Record<string, RateLimitRule>;
 
 type Bucket = { count: number; resetAt: number };

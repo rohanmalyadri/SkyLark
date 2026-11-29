@@ -39,25 +39,42 @@ const PersonName = z
   })
   .transform(tidyName);
 
+/** Rules for any password a person chooses (sign-up and password reset). */
+export const NewPassword = z
+  .string()
+  .min(10, "Use at least 10 characters")
+  .max(128)
+  .regex(/[a-zA-Z]/, "Include a letter")
+  .regex(/[0-9]/, "Include a number");
+
+/** True when the password contains the email's local part (4+ characters), which makes it easy to guess. */
+export const passwordContainsEmail = (password: string, email: string) => {
+  const local = email.split("@")[0]?.toLowerCase() ?? "";
+  return local.length >= 4 && password.toLowerCase().includes(local);
+};
+
 export const SignUpSchema = z
   .object({
     fullName: PersonName,
     email: z.email("Enter a valid email").max(254).transform((v) => v.toLowerCase()),
-    password: z
-      .string()
-      .min(10, "Use at least 10 characters")
-      .max(128)
-      .regex(/[a-zA-Z]/, "Include a letter")
-      .regex(/[0-9]/, "Include a number"),
+    password: NewPassword,
   })
   .superRefine((v, ctx) => {
-    const local = v.email.split("@")[0] ?? "";
-    if (local.length >= 4 && v.password.toLowerCase().includes(local)) ctx.addIssue({ code: "custom", path: ["password"], message: "Don't use your email address in your password" });
+    if (passwordContainsEmail(v.password, v.email)) ctx.addIssue({ code: "custom", path: ["password"], message: "Don't use your email address in your password" });
   });
 
 export const SignInSchema = z.object({
   email: z.email("Enter a valid email").transform((v) => v.toLowerCase()),
   password: z.string().min(1, "Enter your password").max(128),
+});
+
+export const PasswordResetRequestSchema = z.object({
+  email: z.email("Enter a valid email").max(254).transform((v) => v.trim().toLowerCase()),
+});
+
+export const PasswordResetSchema = z.object({
+  token: z.string().trim().min(16, "This reset link is incomplete. Open the link from the email again.").max(512),
+  password: NewPassword,
 });
 
 export const AccountNameSchema = PersonName;

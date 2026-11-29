@@ -5,6 +5,7 @@ import { requestIp } from "@/lib/auth/dal";
 import { AppError, toActionError, type ActionResult } from "@/lib/infra/errors";
 import { safeRedirectPath } from "@/lib/safe-redirect";
 import { demoSignIn, googleSignInUrl, signIn, signOut, signUp, type SignInFailure } from "@/lib/services/auth";
+import { completePasswordReset, requestPasswordReset, type ResetRequestResult } from "@/lib/services/password-reset";
 
 export type AuthState = (ActionResult<{ needsConfirmation?: boolean }> & { values?: { email?: string; fullName?: string }; reason?: SignInFailure }) | null;
 
@@ -36,6 +37,30 @@ export async function signUpAction(_: AuthState, form: FormData): Promise<AuthSt
     return { ...toActionError(err, "auth.signUp"), values: { email, fullName }, reason: undefined };
   }
   redirect("/onboarding");
+}
+
+export type ForgotPasswordState = (ActionResult<ResetRequestResult> & { values?: { email?: string } }) | null;
+
+export async function forgotPasswordAction(_: ForgotPasswordState, form: FormData): Promise<ForgotPasswordState> {
+  const email = String(form.get("email") ?? "");
+  try {
+    return { ok: true, data: await requestPasswordReset({ email }, (await requestIp()) ?? "unknown"), values: { email } };
+  } catch (err) {
+    return { ...toActionError(err, "auth.forgotPassword"), values: { email } };
+  }
+}
+
+export type ResetPasswordState = ActionResult | null;
+
+export async function resetPasswordAction(_: ResetPasswordState, form: FormData): Promise<ResetPasswordState> {
+  let destination: string;
+  try {
+    const user = await completePasswordReset({ token: form.get("token"), password: form.get("password") }, (await requestIp()) ?? "unknown");
+    destination = user.role === "candidate" ? (user.onboardedAt ? "/dashboard" : "/onboarding") : "/obscuron-nexus-92vX7q";
+  } catch (err) {
+    return toActionError(err, "auth.resetPassword");
+  }
+  redirect(destination);
 }
 
 export async function googleAction(form: FormData): Promise<void> {
