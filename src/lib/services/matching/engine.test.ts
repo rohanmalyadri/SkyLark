@@ -194,6 +194,19 @@ describe("work authorisation types and missing sponsorship information", () => {
     expect(spon(r).reason).toMatch(/only works if your visa already lets you change employer/);
   });
 
+  it("shows a part-time role for a student-visa holder as uncertain, not capped", () => {
+    const r = scoreMatch(profile({ workAuthorizations: [{ country: "NL", status: "student_visa" }] }), job({ visaSponsorship: "no", employmentType: "part_time" }), company);
+    expect(r.breakdown.eligibility).toBe("needs_sponsorship");
+    expect(r.score).toBeGreaterThan(35);
+    expect(elig(r).reason).toMatch(/limited part-time work/);
+  });
+
+  it("explains that a full-time role normally needs a different permission than a student visa", () => {
+    const r = scoreMatch(profile({ workAuthorizations: [{ country: "NL", status: "student_visa" }] }), job({ visaSponsorship: "yes" }), company);
+    expect(r.breakdown.eligibility).toBe("needs_sponsorship");
+    expect(elig(r).reason).toMatch(/usually limits working hours/);
+  });
+
   it("does not treat a student visa as work authorisation", () => {
     const r = scoreMatch(profile({ workAuthorizations: [{ country: "NL", status: "student_visa" }] }), job({ visaSponsorship: "no" }), company);
     expect(r.breakdown.eligibility).toBe("ineligible");

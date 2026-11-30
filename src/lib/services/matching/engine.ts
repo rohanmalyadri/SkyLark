@@ -213,6 +213,34 @@ function scoreEligibility(profile: CandidateProfile, job: Job, company: Company)
     };
   }
 
+  // A student visa usually allows only limited working hours. A part-time role may fit within them, so it
+  // is shown as uncertain (not capped); a full-time or contract role normally needs a different permission.
+  const studentIn = countries.find((c) => profile.workAuthorizations.some((a) => a.country === c && a.status === "student_visa"));
+  if (studentIn) {
+    const where = countryName(studentIn);
+    if (job.employmentType === "part_time") {
+      const r = needsSponsorship(job, company, target);
+      return {
+        eligibility: "needs_sponsorship",
+        eligibilityFactor: factor("eligibility", "Eligibility", 60, "moderate", `Your student visa for ${where} may allow limited part-time work; check the hours your visa conditions allow.`),
+        sponsorshipFactor:
+          job.visaSponsorship === "no"
+            ? factor("sponsorship", "Sponsorship", 40, "weak", `${company.name} states it does not sponsor; this only works within your student visa's work conditions.`)
+            : r.sponsorshipFactor,
+      };
+    }
+    const fullTime = `Your student visa for ${where} usually limits working hours, so this role would normally need a different permission, such as a post-study or work visa.`;
+    if (job.visaSponsorship === "no") {
+      return {
+        eligibility: "ineligible",
+        eligibilityFactor: factor("eligibility", "Eligibility", 0, "blocked", fullTime),
+        sponsorshipFactor: factor("sponsorship", "Sponsorship", 0, "blocked", `${company.name} states it does not sponsor visas for this role.`),
+      };
+    }
+    const r = needsSponsorship(job, company, target);
+    return { ...r, eligibilityFactor: { ...r.eligibilityFactor, reason: fullTime } };
+  }
+
   if (job.visaSponsorship === "no") {
     return {
       eligibility: "ineligible",

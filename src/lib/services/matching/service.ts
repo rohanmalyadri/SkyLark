@@ -58,9 +58,13 @@ export async function matchCandidate(userId: string) {
   const [profile, verification] = await Promise.all([repo.getProfile(userId), repo.getVerification(userId)]);
   if (!profile || !matchable(verification)) return { scored: 0, highFit: 0 };
 
-  const [jobs, existing] = await Promise.all([repo.listJobs({ status: "active", limit: 5000 }), repo.listMatches(userId)]);
+  const [jobs, existing] = await Promise.all([repo.listJobs({ status: "active", limit: 5000 }), repo.listMatches(userId, { limit: 2000 })]);
   const known = new Set(existing.map((m) => m.jobId));
-  const { keep: results, removed } = await reconcile(repo, userId, scoreAll(profile, jobs, contextFor(verification)));
+  // Saved matches for active jobs outside the newest-5,000 window are re-scored too, so an old score
+  // or eligibility never stays on show as if it were current. (listMatches only returns active jobs.)
+  const inWindow = new Set(jobs.map((j) => j.id));
+  const outside = existing.filter((m) => !inWindow.has(m.jobId)).map((m) => m.job);
+  const { keep: results, removed } = await reconcile(repo, userId, scoreAll(profile, [...jobs, ...outside], contextFor(verification)));
 
   const fresh = results.filter((r) => !known.has(r.job.id) && r.score >= HIGH_FIT);
   if (fresh.length) {

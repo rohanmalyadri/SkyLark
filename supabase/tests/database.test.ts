@@ -446,3 +446,110 @@ describe("the managed service", () => {
     ]);
   });
 });
+
+/*
+ * Dedicated isolation checks for tables that had no direct test, and the match rows that the
+ * matching service now deletes and re-scores (added 30-Nov-2026 on fix/stale-matches-and-work-authorisation).
+ */
+describe("dedicated isolation checks", () => {
+  const JOB2 = "20000000-0000-4000-8000-000000000002";
+  const count = async (sql: string) => (await db.query<{ n: number }>(sql)).rows[0]!.n;
+
+  it("keeps candidate profiles private to their owner (read and write)", async () => {
+    await db.exec(`insert into public.candidate_profiles (user_id, headline) values ('${A}', 'A'), ('${B}', 'B') on conflict (user_id) do update set headline = excluded.headline`);
+    await asUser(A, async () => {
+      expect((await db.query<{ user_id: string }>(`select user_id from public.candidate_profiles`)).rows).toEqual([{ user_id: A }]);
+      await db.query(`update public.candidate_profiles set headline = 'hacked' where user_id = '${B}'`);
+    });
+    expect((await db.query<{ headline: string }>(`select headline from public.candidate_profiles where user_id = '${B}'`)).rows[0]!.headline).toBe("B");
+    await asUser(STAFF, async () => {
+      expect(await count(`select count(*)::int as n from public.candidate_profiles`)).toBe(2);
+    });
+  });
+
+  it("keeps resume records private and lets only the owner delete them", async () => {
+    await db.exec(`insert into public.resumes (user_id, name, file_name, storage_path, mime_type, size_bytes) values
+      ('${A}', 'CV A', 'a.pdf', '${A}/a.pdf', 'application/pdf', 100), ('${B}', 'CV B', 'b.pdf', '${B}/b.pdf', 'application/pdf', 100)`);
+    await asUser(A, async () => {
+      expect((await db.query<{ user_id: string }>(`select user_id from public.resumes`)).rows).toEqual([{ user_id: A }]);
+      await db.query(`delete from public.resumes where user_id = '${B}'`);
+    });
+    expect(await count(`select count(*)::int as n from public.resumes where user_id = '${B}'`)).toBe(1);
+  });
+
+  it("lets a candidate read only their own subscription and payments, and never write them", async () => {
+    await db.exec(`
+      insert into public.subscriptions (id, user_id, plan_id, status, current_period_end) values
+        ('40000000-0000-4000-8000-00000000000a', '${A}', 'entry', 'active', now() + interval '30 days'),
+        ('40000000-0000-4000-8000-00000000000b', '${B}', 'entry', 'active', now() + interval '30 days');
+      insert into public.payments (user_id, subscription_id, amount, currency, status, provider, provider_ref) values
+        ('${A}', '40000000-0000-4000-8000-00000000000a', 1599, 'INR', 'succeeded', 'test', 'ref-a'),
+        ('${B}', '40000000-0000-4000-8000-00000000000b', 1599, 'INR', 'succeeded', 'test', 'ref-b');`);
+    await asUser(A, async () => {
+      expect((await db.query<{ user_id: string }>(`select user_id from public.payments`)).rows).toEqual([{ user_id: A }]);
+      expect((await db.query<{ user_id: string }>(`select user_id from public.subscriptions`)).rows).toEqual([{ user_id: A }]);
+      await expect(db.query(`insert into public.payments (user_id, amount, currency, status, provider, provider_ref) values ('${A}', 1, 'INR', 'succeeded', 'test', 'ref-forged')`)).rejects.toThrow();
+      await db.query(`update public.payments set amount = 1 where user_id = '${A}'`);
+      await db.query(`update public.subscriptions set plan_id = 'executive' where user_id = '${A}'`);
+    });
+    expect(Number((await db.query<{ amount: string }>(`select amount from public.payments where provider_ref = 'ref-a'`)).rows[0]!.amount)).toBe(1599);
+    expect((await db.query<{ plan_id: string }>(`select plan_id from public.subscriptions where user_id = '${A}'`)).rows[0]!.plan_id).toBe("entry");
+  });
+
+  it("shows a candidate the reviews of their own applications only, and only staff can change them", async () => {
+    await db.exec(`insert into public.human_reviews (application_id, sla_due_at) values
+      ('30000000-0000-4000-8000-00000000000a', now() + interval '1 day'), ('30000000-0000-4000-8000-00000000000b', now() + interval '1 day')`);
+    await asUser(A, async () => {
+      expect(await count(`select count(*)::int as n from public.human_reviews`)).toBe(1);
+      await db.query(`update public.human_reviews set notes = 'approved by myself'`);
+    });
+    expect(await count(`select count(*)::int as n from public.human_reviews where notes = 'approved by myself'`)).toBe(0);
+    await asUser(STAFF, async () => {
+      await db.query(`update public.human_reviews set notes = 'checked' where application_id = '30000000-0000-4000-8000-00000000000a'`);
+    });
+    expect(await count(`select count(*)::int as n from public.human_reviews where notes = 'checked'`)).toBe(1);
+  });
+
+  it("lets candidates change only the status of their own matches, never delete them", async () => {
+    await db.exec(`
+      insert into public.jobs (id, company_id, title, seniority, work_mode, source, source_url, external_id, fingerprint, posted_at)
+        values ('${JOB2}', '10000000-0000-4000-8000-000000000001', 'Engineer 2', 'senior', 'remote', 'test', 'https://acme.example/2', '2', 'fp-2', now());
+      insert into public.matches (user_id, job_id, score, breakdown, status) values
+        ('${A}', '20000000-0000-4000-8000-000000000001', 70, '{}', 'new'),
+        ('${A}', '${JOB2}', 72, '{}', 'saved'),
+        ('${B}', '20000000-0000-4000-8000-000000000001', 65, '{}', 'new');`);
+    await asUser(A, async () => {
+      await db.query(`delete from public.matches`);
+      await expect(db.query(`update public.matches set score = 100 where user_id = '${A}'`)).rejects.toThrow();
+      await db.query(`update public.matches set status = 'dismissed' where user_id = '${B}'`);
+    });
+    expect(await count(`select count(*)::int as n from public.matches`)).toBe(3);
+    expect((await db.query<{ status: string }>(`select status from public.matches where user_id = '${B}'`)).rows[0]!.status).toBe("new");
+  });
+
+  it("runs the matching service's delete and upsert as the service role: only untouched rows go, no duplicates appear", async () => {
+    await db.exec(`update public.applications set match_id = (select id from public.matches where user_id = '${A}' and job_id = '20000000-0000-4000-8000-000000000001') where id = '30000000-0000-4000-8000-00000000000a'`);
+    await db.exec(`set role service_role`);
+    try {
+      // Same statement the Supabase repository sends for deleteNewMatches(userId, jobIds).
+      const del = await db.query<{ id: string }>(
+        `delete from public.matches where user_id = $1 and status = 'new' and job_id = any($2::uuid[]) returning id`,
+        [A, ["20000000-0000-4000-8000-000000000001", JOB2]],
+      );
+      expect(del.rows).toHaveLength(1);
+      // Same statement as upsertMatches: one row per user and job, status left alone.
+      await db.query(
+        `insert into public.matches (user_id, job_id, score, breakdown, model_version) values ($1, $2, 33, '{"eligibility":"ineligible"}', 'match-v2.1')
+         on conflict (user_id, job_id) do update set score = excluded.score, breakdown = excluded.breakdown, model_version = excluded.model_version`,
+        [A, JOB2],
+      );
+    } finally {
+      await db.exec(`reset role`);
+    }
+    const rows = (await db.query<{ job_id: string; status: string; score: number }>(`select job_id, status, score from public.matches where user_id = '${A}' order by job_id`)).rows;
+    expect(rows).toEqual([{ job_id: JOB2, status: "saved", score: 33 }]);
+    // The application that pointed at the deleted match keeps working, with its link cleared.
+    expect((await db.query<{ match_id: string | null }>(`select match_id from public.applications where id = '30000000-0000-4000-8000-00000000000a'`)).rows[0]!.match_id).toBeNull();
+    expect(await count(`select count(*)::int as n from public.matches where user_id = '${B}'`)).toBe(1);
+  });
+});

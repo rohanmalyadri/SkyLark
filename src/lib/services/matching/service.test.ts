@@ -184,6 +184,19 @@ describe("keeping saved matches current", () => {
     expect((await repo.listMatches(user.id, { limit: 5000 })).some((m) => m.jobId === job.id)).toBe(false);
   });
 
+  it("re-scores a saved match whose job is outside the newest-5,000 window", async () => {
+    const { repo, user, job, matchCandidate } = await setup({ visaSponsorship: "no" }, { workAuthorizations: [{ country: "NL", status: "citizen" }] });
+    await matchCandidate(user.id);
+    await repo.setMatchStatus(user.id, job.id, "saved");
+    // The job is still active but no longer among the newest listings the matcher loads.
+    vi.spyOn(repo, "listJobs").mockResolvedValue([]);
+    await repo.upsertProfile(profileFor(user.id));
+    await matchCandidate(user.id);
+    const m = await repo.getMatch(user.id, job.id);
+    expect(m?.breakdown.eligibility).toBe("ineligible");
+    expect(m?.score).toBeLessThanOrEqual(35);
+  });
+
   it("never creates duplicates when matching runs several times", async () => {
     const { repo, user, job, matchCandidate } = await setup();
     await matchCandidate(user.id);
