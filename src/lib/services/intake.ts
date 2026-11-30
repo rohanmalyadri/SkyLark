@@ -22,7 +22,7 @@ import { implausibleTokens, textProblem } from "@/lib/validation/text";
 
 const SALARY_CURRENCIES = ["USD", "EUR", "GBP", "CAD", "AUD", "SGD", "CHF", "AED", "INR"];
 const SENIORITIES = ["entry", "mid", "senior", "lead", "executive"] as const;
-const AUTH_STATUSES = ["citizen", "permanent_resident", "work_visa", "student_visa"] as const;
+const AUTH_STATUSES = ["citizen", "permanent_resident", "open_work_permit", "employer_specific_visa", "work_visa", "student_visa"] as const;
 
 /* ---------- Input from the browser (untrusted) ---------- */
 
@@ -40,7 +40,7 @@ const DraftSchema = z.object({
     .array(
       z.object({
         country,
-        status: z.enum(["citizen", "permanent_resident", "work_visa", "student_visa", "none"]),
+        status: z.enum(["citizen", "permanent_resident", "open_work_permit", "employer_specific_visa", "work_visa", "student_visa", "none"]),
       }),
     )
     .max(10),
@@ -324,6 +324,7 @@ How to work:
 - Salaries: "25 LPA" means 2500000 INR per year; "90k" means 90000. If no currency is given, infer it only when it's obvious from the units (LPA means INR).
 - Corrections ("actually I live in Pune") replace earlier values.
 - Where someone lives says nothing about their citizenship or work rights: only fill workAuthorizations when they say so.
+- Work visas: an open work permit that lets them work for any employer is "open_work_permit"; a visa tied to one employer or occupation (for example a UK Skilled Worker visa or a US H-1B) is "employer_specific_visa"; if they only say "work visa" without the type, use "work_visa".
 - Sponsorship: "I'd need sponsorship abroad / for other countries" means requiresSponsorship true. "I don't need sponsorship" means false.
 - Relocation: "yes, Germany or Canada" means willingToRelocate true and relocationCountries ["DE", "CA"]; "anywhere" means willingToRelocate true with no countries; "no" means false.
 - Skills: "React 4 years strong" is level 4, years 4; "basics" or "beginner" is level 1 or 2; "expert" is 5.

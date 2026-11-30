@@ -160,6 +160,8 @@ export interface Repository {
   listMatches(userId: string, query?: MatchQuery): Promise<MatchWithJob[]>;
   getMatch(userId: string, jobId: string): Promise<Match | null>;
   upsertMatches(matches: NewRow<Omit<Match, "updatedAt">>[]): Promise<number>;
+  /** Delete this user's matches for these jobs, but only rows still in status "new" (never saved or dismissed ones). */
+  deleteNewMatches(userId: string, jobIds: string[]): Promise<number>;
   setMatchStatus(userId: string, jobId: string, status: MatchStatus): Promise<void>;
 
   /* applications */

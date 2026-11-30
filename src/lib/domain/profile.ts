@@ -24,11 +24,23 @@ export function profileCompleteness(profile: CandidateProfile | null, hasResume:
   return { score, items, missing: items.filter((i) => !i.done) };
 }
 
-/** Countries where the candidate can work without employer sponsorship. */
+/** Countries where the candidate can work for any employer without a new sponsorship or approval. */
 export function authorizedCountries(profile: CandidateProfile) {
   return new Set(
     profile.workAuthorizations
-      .filter((a) => a.status === "citizen" || a.status === "permanent_resident" || a.status === "work_visa")
+      .filter((a) => a.status === "citizen" || a.status === "permanent_resident" || a.status === "open_work_permit")
       .map((a) => a.country),
   );
+}
+
+/**
+ * Countries where the candidate holds a work visa that may not cover a new employer: one tied to an
+ * employer or occupation, or one whose type was not recorded. Matching treats these as uncertain.
+ */
+export function conditionalAuthorizations(profile: CandidateProfile) {
+  const out = new Map<string, "employer_specific_visa" | "work_visa">();
+  for (const a of profile.workAuthorizations) {
+    if (a.status === "employer_specific_visa" || a.status === "work_visa") out.set(a.country, a.status);
+  }
+  return out;
 }

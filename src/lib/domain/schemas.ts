@@ -129,7 +129,7 @@ export const ProfileSchema = z
     }),
     location: z.object({ city: shortText(80), region: shortText(80).default(""), country: country.or(z.literal("")) }),
     citizenship: z.array(country).max(4),
-    workAuthorizations: z.array(z.object({ country, status: z.enum(["citizen", "permanent_resident", "work_visa", "student_visa", "none"]) })).max(10),
+    workAuthorizations: z.array(z.object({ country, status: z.enum(["citizen", "permanent_resident", "open_work_permit", "employer_specific_visa", "work_visa", "student_visa", "none"]) })).max(10),
     requiresSponsorship: z.boolean(),
     willingToRelocate: z.boolean(),
     relocationCountries: z.array(country).max(20),

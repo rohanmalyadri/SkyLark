@@ -719,6 +719,18 @@ export class SupabaseRepository implements Repository {
     }
     return rows.length;
   }
+  async deleteNewMatches(userId: string, jobIds: string[]) {
+    let n = 0;
+    // Chunked so the job-id list stays well inside URL limits.
+    for (let i = 0; i < jobIds.length; i += 200) {
+      const rows = check(
+        await this.db.from("matches").delete().eq("user_id", userId).eq("status", "new").in("job_id", jobIds.slice(i, i + 200)).select("id"),
+        "deleteNewMatches",
+      );
+      n += rows.length;
+    }
+    return n;
+  }
   async setMatchStatus(userId: string, jobId: string, status: Match["status"]) {
     check(await this.db.from("matches").update({ status }).eq("user_id", userId).eq("job_id", jobId), "setMatchStatus");
   }

@@ -1,6 +1,7 @@
 import "server-only";
 import { systemRepo } from "@/lib/data";
-import type { CandidateProfile, JobWithCompany, ProfileVerification } from "@/lib/domain/types";
+import type { Repository } from "@/lib/data/repository";
+import type { CandidateProfile, JobWithCompany, MatchBreakdown, ProfileVerification } from "@/lib/domain/types";
 import { logger } from "@/lib/infra/logger";
 import { notify } from "@/lib/services/notifications";
 import { scoreMatch, type MatchContext } from "./engine";
@@ -16,10 +17,39 @@ const contextFor = (v: ProfileVerification | null | undefined): MatchContext => 
 /** Rejected profiles are not matched; every other state is (pending reviews shouldn't stall a job search). */
 const matchable = (v: ProfileVerification | null | undefined) => v?.status !== "rejected";
 
-function scoreAll(profile: CandidateProfile, jobs: JobWithCompany[], ctx: MatchContext) {
-  return jobs
-    .map((job) => ({ job, ...scoreMatch(profile, job, job.company, ctx) }))
-    .filter((m) => m.score >= STORE_THRESHOLD);
+type Scored = { job: JobWithCompany; score: number; breakdown: MatchBreakdown };
+
+function scoreAll(profile: CandidateProfile, jobs: JobWithCompany[], ctx: MatchContext): Scored[] {
+  return jobs.map((job) => ({ job, ...scoreMatch(profile, job, job.company, ctx) }));
+}
+
+/**
+ * Bring one candidate's saved matches for the jobs just scored up to date.
+ * - Score of 40 or more: saved. There is one row per candidate and job (unique key + upsert), so
+ *   re-running never creates duplicates, and an existing row gets the new score and breakdown.
+ * - Below 40 (which includes every ineligible match, capped at 35): an untouched "new" row is deleted.
+ *   A row the candidate saved or dismissed, or one for a job they applied to, is kept but re-scored,
+ *   so it shows the current score and eligibility instead of a stale one.
+ * Jobs not scored in this run (closed, or outside the newest 5,000) are left as they are; closed jobs
+ * are already hidden from match lists by listMatches.
+ */
+async function reconcile(repo: Repository, userId: string, scored: Scored[]) {
+  const row = (r: Scored) => ({ userId, jobId: r.job.id, score: r.score, breakdown: r.breakdown, status: "new" as const });
+  const keep = scored.filter((r) => r.score >= STORE_THRESHOLD);
+  const below = scored.filter((r) => r.score < STORE_THRESHOLD);
+
+  let rescoredBelow: Scored[] = [];
+  let removed = 0;
+  if (below.length) {
+    const [touched, apps] = await Promise.all([repo.listMatches(userId, { status: ["saved", "dismissed"], limit: 2000 }), repo.listApplications(userId)]);
+    const protectedIds = new Set([...touched.map((m) => m.jobId), ...apps.map((a) => a.jobId)]);
+    const candidates = below.filter((r) => protectedIds.has(r.job.id));
+    const existing = await Promise.all(candidates.map((r) => repo.getMatch(userId, r.job.id)));
+    rescoredBelow = candidates.filter((_, i) => existing[i] !== null);
+    removed = await repo.deleteNewMatches(userId, below.filter((r) => !protectedIds.has(r.job.id)).map((r) => r.job.id));
+  }
+  const saved = await repo.upsertMatches([...keep, ...rescoredBelow].map(row));
+  return { keep, saved, removed, rescoredBelow: rescoredBelow.length };
 }
 
 /** Re-score one candidate against every active job (after onboarding or a profile edit). */
@@ -30,8 +60,7 @@ export async function matchCandidate(userId: string) {
 
   const [jobs, existing] = await Promise.all([repo.listJobs({ status: "active", limit: 5000 }), repo.listMatches(userId)]);
   const known = new Set(existing.map((m) => m.jobId));
-  const results = scoreAll(profile, jobs, contextFor(verification));
-  await repo.upsertMatches(results.map((r) => ({ userId, jobId: r.job.id, score: r.score, breakdown: r.breakdown, status: "new" })));
+  const { keep: results, removed } = await reconcile(repo, userId, scoreAll(profile, jobs, contextFor(verification)));
 
   const fresh = results.filter((r) => !known.has(r.job.id) && r.score >= HIGH_FIT);
   if (fresh.length) {
@@ -42,7 +71,7 @@ export async function matchCandidate(userId: string) {
       href: "/jobs",
     });
   }
-  logger.info("matching.candidate.done", { userId, scored: results.length, highFit: fresh.length });
+  logger.info("matching.candidate.done", { userId, scored: results.length, highFit: fresh.length, removed });
   return { scored: results.length, highFit: fresh.length };
 }
 
@@ -57,8 +86,7 @@ export async function matchJobs(jobIds: string[]) {
   for (const p of profiles) {
     const v = byUser.get(p.userId);
     if (!matchable(v)) continue;
-    const rows = scoreAll(p, jobs, contextFor(v)).map((r) => ({ userId: p.userId, jobId: r.job.id, score: r.score, breakdown: r.breakdown, status: "new" as const }));
-    if (rows.length) scored += await repo.upsertMatches(rows);
+    scored += (await reconcile(repo, p.userId, scoreAll(p, jobs, contextFor(v)))).saved;
   }
   return { scored };
 }

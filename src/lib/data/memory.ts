@@ -293,6 +293,12 @@ export class MemoryRepository implements Repository {
   async getMatch(userId: string, jobId: string) {
     return clone(this.s.matches.find((m) => m.userId === userId && m.jobId === jobId) ?? null);
   }
+  async deleteNewMatches(userId: string, jobIds: string[]) {
+    const ids = new Set(jobIds);
+    const before = this.s.matches.length;
+    this.s.matches = this.s.matches.filter((m) => !(m.userId === userId && m.status === "new" && ids.has(m.jobId)));
+    return before - this.s.matches.length;
+  }
   async upsertMatches(matches: Parameters<Repository["upsertMatches"]>[0]) {
     let n = 0;
     for (const m of matches) {

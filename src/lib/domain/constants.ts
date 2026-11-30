@@ -62,7 +62,9 @@ export const SENIORITY_RANK: Record<Seniority, number> = {
 export const AUTH_STATUS_LABEL: Record<AuthStatus, string> = {
   citizen: "Citizen",
   permanent_resident: "Permanent resident",
-  work_visa: "Work visa",
+  open_work_permit: "Open work permit (any employer)",
+  employer_specific_visa: "Work visa tied to an employer or occupation",
+  work_visa: "Work visa (type not specified)",
   student_visa: "Student visa",
   none: "No authorization",
 };

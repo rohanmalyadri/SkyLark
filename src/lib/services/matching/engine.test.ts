@@ -152,3 +152,50 @@ describe("education and evidence", () => {
     expect(res.breakdown.factors[0]!.reason).toMatch(/not a verified credential/);
   });
 });
+
+describe("work authorisation types and missing sponsorship information", () => {
+  const elig = (r: ReturnType<typeof scoreMatch>) => r.breakdown.factors.find((f) => f.key === "eligibility")!;
+  const spon = (r: ReturnType<typeof scoreMatch>) => r.breakdown.factors.find((f) => f.key === "sponsorship")!;
+
+  it("treats a listing that does not state sponsorship as needing sponsorship, scored from company history", () => {
+    const none = scoreMatch(profile(), job({ visaSponsorship: "unknown" }), { ...company, sponsorshipHistory: "none" });
+    expect(none.breakdown.eligibility).toBe("needs_sponsorship");
+    expect(elig(none).score).toBe(55);
+    expect(spon(none).score).toBe(30);
+    const frequent = scoreMatch(profile(), job({ visaSponsorship: "unknown" }), company);
+    expect(spon(frequent).score).toBe(68);
+  });
+
+  it("treats an open work permit as eligible even when the employer will not sponsor", () => {
+    const r = scoreMatch(profile({ workAuthorizations: [{ country: "NL", status: "open_work_permit" }] }), job({ visaSponsorship: "no" }), company);
+    expect(r.breakdown.eligibility).toBe("eligible");
+    expect(elig(r).score).toBe(100);
+  });
+
+  it("does not give a visa tied to another employer full eligibility: a sponsoring job needs a new sponsorship", () => {
+    const r = scoreMatch(profile({ workAuthorizations: [{ country: "NL", status: "employer_specific_visa" }] }), job({ visaSponsorship: "yes" }), company);
+    expect(r.breakdown.eligibility).toBe("needs_sponsorship");
+    expect(elig(r).score).toBeLessThan(100);
+    expect(elig(r).reason).toMatch(/tied to an employer or occupation/);
+  });
+
+  it("caps a visa tied to another employer when the new employer will not sponsor", () => {
+    const r = scoreMatch(profile({ workAuthorizations: [{ country: "NL", status: "employer_specific_visa" }] }), job({ visaSponsorship: "no" }), company);
+    expect(r.breakdown.eligibility).toBe("ineligible");
+    expect(r.score).toBeLessThanOrEqual(35);
+  });
+
+  it("marks a work visa of unknown type as uncertain: never eligible, never capped, and asks for the visa type", () => {
+    const r = scoreMatch(profile({ workAuthorizations: [{ country: "NL", status: "work_visa" }] }), job({ visaSponsorship: "no" }), company);
+    expect(r.breakdown.eligibility).toBe("needs_sponsorship");
+    expect(r.score).toBeGreaterThan(35);
+    expect(elig(r).rating).not.toBe("strong");
+    expect(elig(r).reason).toMatch(/type isn't recorded/);
+    expect(spon(r).reason).toMatch(/only works if your visa already lets you change employer/);
+  });
+
+  it("does not treat a student visa as work authorisation", () => {
+    const r = scoreMatch(profile({ workAuthorizations: [{ country: "NL", status: "student_visa" }] }), job({ visaSponsorship: "no" }), company);
+    expect(r.breakdown.eligibility).toBe("ineligible");
+  });
+});

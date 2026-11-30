@@ -3,7 +3,12 @@ export type Role = "candidate" | "reviewer" | "operator" | "admin";
 export type Seniority = "entry" | "mid" | "senior" | "lead" | "executive";
 export type WorkMode = "remote" | "hybrid" | "onsite";
 export type RemotePreference = WorkMode | "any";
-export type AuthStatus = "citizen" | "permanent_resident" | "work_visa" | "student_visa" | "none";
+/**
+ * Work-rights status for one country. "open_work_permit" lets the holder work for most employers;
+ * "employer_specific_visa" is tied to an employer or occupation, so a new employer usually needs a new
+ * sponsorship or approval; "work_visa" is a visa whose type was not recorded (treated as uncertain).
+ */
+export type AuthStatus = "citizen" | "permanent_resident" | "open_work_permit" | "employer_specific_visa" | "work_visa" | "student_visa" | "none";
 export type SponsorshipPolicy = "yes" | "no" | "unknown";
 export type SponsorshipHistory = "frequent" | "occasional" | "none" | "unknown";
 

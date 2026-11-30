@@ -1,5 +1,5 @@
 import { countryName, SENIORITY_RANK } from "@/lib/domain/constants";
-import { authorizedCountries } from "@/lib/domain/profile";
+import { authorizedCountries, conditionalAuthorizations } from "@/lib/domain/profile";
 import type {
   CandidateProfile,
   Company,
@@ -12,7 +12,7 @@ import type {
 import { requiredDegree } from "@/lib/pipeline/normalize-degree";
 import { clamp, normalizeSkill } from "@/lib/utils";
 
-export const MATCH_MODEL_VERSION = "match-v2.0";
+export const MATCH_MODEL_VERSION = "match-v2.1";
 
 /** Published weights: every score is the weighted sum of these factors (capped when ineligible). */
 export const FACTOR_WEIGHTS = {
@@ -175,6 +175,44 @@ function scoreEligibility(profile: CandidateProfile, job: Job, company: Company)
   }
 
   const target = countryName(countries[0] ?? "");
+  const conditional = conditionalAuthorizations(profile);
+  const visaIn = countries.find((c) => conditional.has(c));
+
+  // A visa tied to an employer or occupation does not carry over to a new employer: treat it like
+  // needing sponsorship (a new employer usually has to sponsor or get approval for the move).
+  if (visaIn && conditional.get(visaIn) === "employer_specific_visa") {
+    const tied = `Your visa for ${countryName(visaIn)} is tied to an employer or occupation, so this role would need a new sponsorship or approval.`;
+    if (job.visaSponsorship === "no") {
+      return {
+        eligibility: "ineligible",
+        eligibilityFactor: factor("eligibility", "Eligibility", 0, "blocked", tied),
+        sponsorshipFactor: factor("sponsorship", "Sponsorship", 0, "blocked", `${company.name} states it does not sponsor visas for this role.`),
+      };
+    }
+    const r = needsSponsorship(job, company, target);
+    return { ...r, eligibilityFactor: { ...r.eligibilityFactor, reason: tied } };
+  }
+
+  // A work visa whose type was not recorded: we cannot tell whether it covers a new employer, so the
+  // match is shown as uncertain (never "eligible", never capped) and the reason asks for the visa type.
+  if (visaIn) {
+    const r = needsSponsorship(job, company, target);
+    const refuses = job.visaSponsorship === "no";
+    return {
+      eligibility: "needs_sponsorship",
+      eligibilityFactor: factor(
+        "eligibility",
+        "Eligibility",
+        65,
+        "moderate",
+        `You hold a work visa for ${countryName(visaIn)}, but its type isn't recorded. If it is tied to an employer or occupation, this role would need a new sponsorship or approval; add the visa type to your profile.`,
+      ),
+      sponsorshipFactor: refuses
+        ? factor("sponsorship", "Sponsorship", 40, "weak", `${company.name} states it does not sponsor; this only works if your visa already lets you change employer.`)
+        : r.sponsorshipFactor,
+    };
+  }
+
   if (job.visaSponsorship === "no") {
     return {
       eligibility: "ineligible",
@@ -182,7 +220,10 @@ function scoreEligibility(profile: CandidateProfile, job: Job, company: Company)
       sponsorshipFactor: factor("sponsorship", "Sponsorship", 0, "blocked", `${company.name} states it does not sponsor visas for this role.`),
     };
   }
+  return needsSponsorship(job, company, target);
+}
 
+function needsSponsorship(job: Job, company: Company, target: string): EligibilityResult {
   const sponsorScore =
     job.visaSponsorship === "yes" ? 90 : company.sponsorshipHistory === "frequent" ? 68 : company.sponsorshipHistory === "occasional" ? 48 : 30;
   const sponsorReason =
