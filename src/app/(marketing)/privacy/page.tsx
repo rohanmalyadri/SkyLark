@@ -59,7 +59,7 @@ export default function PrivacyPage() {
           title: "AI processing",
           body: (
             <p>
-              When you request tailoring, the relevant parts of your profile and resume, together with the job description, may be sent to our AI provider (Anthropic&apos;s Claude) to draft suggestions. Suggestions are never applied automatically: you accept or reject every change, and nothing is submitted without your approval and a specialist&apos;s check.
+              When you use the onboarding chat, your messages are sent to Google&apos;s Gemini API, on its paid tier, to turn your answers into profile fields; under Google&apos;s terms for paid use, your prompts are not used to improve Google&apos;s products. When you request tailoring, the relevant parts of your profile and resume, together with the job description, may be sent to our AI provider (Anthropic&apos;s Claude) to draft suggestions. Suggestions are never applied automatically: you accept or reject every change, and nothing is submitted without your approval and a specialist&apos;s check.
             </p>
           ),
         },
@@ -80,7 +80,7 @@ export default function PrivacyPage() {
               <p>We share information only as needed to provide Skylark:</p>
               <ul>
                 <li>With employers, only for applications you have approved, and only the materials prepared for that application.</li>
-                <li>With service providers that host and run Skylark on our behalf, such as our database and file storage provider, our hosting provider, Google (if you use Google sign-in) and our AI provider for tailoring.</li>
+                <li>With service providers that host and run Skylark on our behalf, such as our database and file storage provider, our hosting provider, Google (if you use Google sign-in, and its Gemini API for the onboarding chat) and Anthropic, our AI provider for tailoring.</li>
                 <li>With public reference services, only the text needed for a lookup: skill names you search for are sent to the Stack Exchange and ESCO skill APIs, and a GitHub username you add is sent to GitHub. No other profile details are included.</li>
                 <li>When required by law, or to protect the rights, safety and security of our users and the service.</li>
               </ul>
